@@ -198,7 +198,7 @@ def update_class(class_id: str, **kwargs: Any) -> tuple[bool, str]:
     return True, "Class updated."
 
 
-def delete_class(class_id: str, purge_students: bool = False) -> tuple[bool, str]:
+def delete_class(class_id: str, purge_students: bool = True) -> tuple[bool, str]:
     """Delete a class and optionally its student partition."""
     safe_id = sanitize_class_id(class_id)
     df = get_all_classes()
@@ -211,6 +211,9 @@ def delete_class(class_id: str, purge_students: bool = False) -> tuple[bool, str
     student_file = _student_file(safe_id)
     if purge_students and student_file.exists():
         student_file.unlink()
+        logger.info("Purged student partition for class %s", safe_id)
+    elif purge_students and not student_file.exists():
+        logger.warning("Student partition already missing for class %s", safe_id)
     return True, f"Class '{safe_id}' deleted."
 
 
