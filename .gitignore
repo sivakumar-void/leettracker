@@ -1,5 +1,6 @@
 # Secrets — never commit real credentials/hashes
 .env
+excel_database/users.xlsx
 
 # Python caches
 __pycache__/

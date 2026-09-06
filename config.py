@@ -17,6 +17,7 @@ LOGS_DIR = BASE_DIR / "logs"
 
 CLASSES_FILE = EXCEL_DB_DIR / "classes.xlsx"
 ACTIVITY_LOGS_FILE = EXCEL_DB_DIR / "activity_logs.xlsx"
+USERS_FILE = EXCEL_DB_DIR / "users.xlsx"
 
 # Ensure directories exist
 for _dir in (EXCEL_DB_DIR, STUDENTS_DIR, BACKUPS_DIR, PDF_DIR, LOGS_DIR):
@@ -114,6 +115,15 @@ ACTIVITY_LOG_COLUMNS = [
     "action",
     "details",
 ]
+
+USER_COLUMNS = [
+    "username",
+    "password_hash",
+    "role",
+    "created_at",
+]
+
+USERNAME_PATTERN = r"^[a-zA-Z0-9_-]{3,30}$"
 
 ROLL_NUMBER_PATTERN = r"^[A-Za-z0-9-]+$"
 LEETCODE_USERNAME_PATTERN = r"^[a-zA-Z0-9_-]+$"

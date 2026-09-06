@@ -2,10 +2,13 @@
 
 import hashlib
 import hmac
+import re
 import secrets
 import time
+from datetime import datetime
 from typing import Any, Optional
 
+import pandas as pd
 import streamlit as st
 
 from config import (
@@ -18,6 +21,9 @@ from config import (
     PBKDF2_ITERATIONS,
     ROLES,
     SESSION_IDLE_TIMEOUT_MINUTES,
+    USERS_FILE,
+    USERNAME_PATTERN,
+    USER_COLUMNS,
 )
 from logging_config import get_logger
 
@@ -66,7 +72,7 @@ def verify_password(password: str, stored_hash: str) -> bool:
             PBKDF2_ITERATIONS,
         )
         return hmac.compare_digest(derived, expected)
-    except (ValueError, AttributeError):
+    except Exception:
         return False
 
 
@@ -87,22 +93,110 @@ def _credential_map() -> dict[str, tuple[str, str]]:
 def authenticate(username: str, password: str) -> Optional[dict[str, Any]]:
     """Authenticate user credentials.
 
+    Checks built-in (.env) accounts first, then self-registered
+    accounts in ``users.xlsx``.
+
     Returns:
         Dict with username and role on success, else None.
     """
-    creds = _credential_map()
     key = username.strip().lower()
-    if key not in creds:
-        logger.warning("Failed login attempt for unknown user: %s", username)
-        return None
 
-    stored_hash, role = creds[key]
-    if not verify_password(password, stored_hash):
+    creds = _credential_map()
+    if key in creds:
+        stored_hash, role = creds[key]
+        if verify_password(password, stored_hash):
+            logger.info("User authenticated: %s (%s)", username, role)
+            return {"username": username.strip(), "role": role}
         logger.warning("Failed login attempt for user: %s", username)
         return None
 
-    logger.info("User authenticated: %s (%s)", username, role)
-    return {"username": username.strip(), "role": role}
+    for record in _read_users_df().to_dict(orient="records"):
+        if str(record.get("username", "")).lower() == key:
+            if verify_password(password, str(record.get("password_hash", ""))):
+                logger.info("User authenticated: %s (%s)", username, record.get("role"))
+                return {"username": str(record["username"]), "role": str(record["role"])}
+            logger.warning("Failed login attempt for user: %s", username)
+            return None
+
+    logger.warning("Failed login attempt for unknown user: %s", username)
+    return None
+
+
+def _read_users_df() -> "pd.DataFrame":
+    """Load registered users; returns empty frame if none yet."""
+    if not USERS_FILE.exists():
+        return pd.DataFrame(columns=USER_COLUMNS)
+    try:
+        df = pd.read_excel(USERS_FILE, engine="openpyxl")
+        for col in USER_COLUMNS:
+            if col not in df.columns:
+                df[col] = None
+        return df[USER_COLUMNS]
+    except Exception as exc:
+        logger.error("Failed to read %s: %s", USERS_FILE, exc)
+        return pd.DataFrame(columns=USER_COLUMNS)
+
+
+def _write_users_df(df: "pd.DataFrame") -> None:
+    USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    df.to_excel(USERS_FILE, index=False, engine="openpyxl")
+
+
+def validate_username(username: str) -> bool:
+    """Validate signup username format (3-30 chars, letters/digits/_/-)."""
+    return bool(re.match(USERNAME_PATTERN, username.strip()))
+
+
+def user_exists(username: str) -> bool:
+    """Return True if username is taken (built-in or registered)."""
+    key = username.strip().lower()
+    if key in _credential_map():
+        return True
+    users = _read_users_df()
+    if users.empty:
+        return False
+    return (users["username"].astype(str).str.lower() == key).any()
+
+
+def count_all_users() -> int:
+    """Count built-in (.env) plus self-registered users."""
+    return len(_credential_map()) + len(_read_users_df())
+
+
+def create_user(username: str, password: str) -> tuple[bool, str, Optional[dict[str, Any]]]:
+    """Self-register a new user.
+
+    The very first user on a fresh setup (no accounts anywhere yet)
+    becomes ``admin``; everyone after that becomes ``student``
+    (read-only until an admin promotes them).
+
+    Returns:
+        (ok, message, user_dict_or_None).
+    """
+    username = username.strip()
+    if not validate_username(username):
+        return False, "Username must be 3-30 chars: letters, digits, _ or -.", None
+    if len(password) < 6:
+        return False, "Password must be at least 6 characters.", None
+    if user_exists(username):
+        return False, f"Username '{username}' is already taken.", None
+
+    role = "admin" if count_all_users() == 0 else "student"
+    record = {
+        "username": username,
+        "password_hash": hash_password(password),
+        "role": role,
+        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    df = _read_users_df()
+    df = pd.concat([df, pd.DataFrame([record])], ignore_index=True)
+    try:
+        _write_users_df(df)
+    except Exception as exc:
+        logger.error("Failed to register user %s: %s", username, exc)
+        return False, f"Registration failed: {exc}", None
+    logger.info("User registered: %s (%s)", username, role)
+    return True, f"Account '{username}' created with role '{role}'.", {"username": username, "role": role}
 
 
 def init_session_state() -> None:
@@ -191,18 +285,50 @@ def can_backup() -> bool:
 
 
 def render_login_form() -> bool:
-    """Render login UI. Returns True on successful login."""
-    st.subheader("Sign In")
-    with st.form("login_form"):
-        username = st.text_input("Username")
-        password = st.text_input("Password", type="password")
-        submitted = st.form_submit_button("Login", use_container_width=True)
+    """Render login + signup UI. Returns True on successful login."""
+    if count_all_users() == 0:
+        st.info("No accounts exist yet — sign up below to create the first (admin) account.")
+    tab_login, tab_signup = st.tabs(["Sign In", "Sign Up"])
+    with tab_login:
+        st.subheader("Sign In")
+        with st.form("login_form"):
+            username = st.text_input("Username")
+            password = st.text_input("Password", type="password")
+            submitted = st.form_submit_button("Login", use_container_width=True)
+            if submitted:
+                user = authenticate(username, password)
+                if user:
+                    login(user)
+                    st.success(f"Welcome, {user['username']}!")
+                    st.rerun()
+                else:
+                    st.error("Invalid username or password.")
+    with tab_signup:
+        render_signup_form()
+    return False
+
+
+def render_signup_form() -> bool:
+    """Render self-registration UI. Returns True on successful signup."""
+    first = count_all_users() == 0
+    st.subheader("Create Account")
+    st.caption(
+        "First account becomes **admin**." if first else "New accounts get the **student** role."
+    )
+    with st.form("signup_form"):
+        username = st.text_input("Choose a username")
+        password = st.text_input("Choose a password", type="password")
+        confirm = st.text_input("Confirm password", type="password")
+        submitted = st.form_submit_button("Sign Up", use_container_width=True)
         if submitted:
-            user = authenticate(username, password)
-            if user:
-                login(user)
-                st.success(f"Welcome, {user['username']}!")
-                st.rerun()
+            if password != confirm:
+                st.error("Passwords do not match.")
             else:
-                st.error("Invalid username or password.")
+                ok, msg, user = create_user(username, password)
+                if ok and user:
+                    login(user)
+                    st.success(msg + f" Welcome, {user['username']}!")
+                    st.rerun()
+                else:
+                    st.error(msg)
     return False

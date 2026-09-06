@@ -5,6 +5,7 @@ Enterprise Streamlit platform for tracking, analyzing, and reporting student Lee
 ## Features
 
 - **RBAC Authentication** — Admin/Faculty (full CRUD) and Guest (read-only) with PBKDF2-SHA256 password hashing
+- **Self Sign-Up** — Sidebar Sign Up tab; first account on a fresh setup becomes admin, later ones become students
 - **Partitioned Excel Database** — Per-class student files for O(N_class) reads
 - **LeetCode GraphQL Sync** — Rate limiting, exponential backoff, caching, offline fallback
 - **Analytics & Leaderboards** — Plotly charts with dark theme, percentiles, exports
