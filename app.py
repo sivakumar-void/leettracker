@@ -1,5 +1,4 @@
 """Main Streamlit bootstrap: styling, session state, sidebar routing."""
-
 import streamlit as st
 
 from auth import init_session_state, logout, render_login_form, require_auth, touch_session
@@ -62,7 +61,11 @@ CUSTOM_CSS = """
 """
 
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+
 init_session_state()
+
+st.title("🏆 LeetTracker")
+st.caption("Enterprise LeetCode Progress Platform")
 
 with st.sidebar:
     st.title("🏆 LeetTracker")
@@ -88,7 +91,7 @@ with st.sidebar:
     st.page_link("pages/6_📄_Reports.py", label="Reports", icon="📄")
     st.page_link("pages/7_⚙️_Settings.py", label="Settings", icon="⚙️")
 
-touch_session()
+st.divider()
 
 st.title("Welcome to LeetTracker")
 st.markdown(
@@ -106,6 +109,8 @@ st.markdown(
     - **Settings** — Backup, restore, cache, demo data
     """
 )
+
+touch_session()
 
 if not st.session_state.get("authenticated"):
     st.warning("Please sign in via the sidebar to access protected features.")

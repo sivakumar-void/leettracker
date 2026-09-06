@@ -53,11 +53,14 @@ def _parse_stats(matched_user: dict[str, Any]) -> dict[str, Any]:
         count = int(entry.get("count") or 0)
         if diff == "easy":
             stats["easy_solved"] = count
+            stats["total_solved"] += count
         elif diff == "medium":
             stats["medium_solved"] = count
+            stats["total_solved"] += count
         elif diff == "hard":
             stats["hard_solved"] = count
-        stats["total_solved"] += count
+            stats["total_solved"] += count
+        # Skip "All" entry — it duplicates the sum above
 
     profile = matched_user.get("profile") or {}
     stats["global_ranking"] = int(profile.get("ranking") or 0)

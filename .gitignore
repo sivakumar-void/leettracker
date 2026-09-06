@@ -1,0 +1,19 @@
+# Secrets — never commit real credentials/hashes
+.env
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.hypothesis/
+
+# Logs & generated reports (regenerated at runtime)
+logs/
+pdf/*.pdf
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
+*.swp
